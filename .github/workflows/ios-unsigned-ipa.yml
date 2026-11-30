@@ -1,0 +1,59 @@
+name: iOS unsigned IPA (Sideloadly)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unsigned-ipa:
+    name: Build unsigned .ipa
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --no-install --clean
+
+      - name: Install CocoaPods
+        run: cd ios && pod install
+
+      - name: Build unsigned app and pack IPA
+        run: |
+          set -euo pipefail
+          WORKSPACE="$(ls -d ios/*.xcworkspace | head -1)"
+          SCHEME="$(xcodebuild -list -workspace "$WORKSPACE" -json \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const list=(j.workspace&&j.workspace.schemes)||(j.project&&j.project.schemes)||[];process.stdout.write(list[0]||"")})')"
+          echo "workspace: $WORKSPACE"
+          echo "scheme: $SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
+          echo "app: $APP"
+          rm -rf Payload DOTA_PRO_LAB_unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry DOTA_PRO_LAB_unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: DOTA_PRO_LAB_unsigned
+          path: DOTA_PRO_LAB_unsigned.ipa
+          if-no-files-found: error
