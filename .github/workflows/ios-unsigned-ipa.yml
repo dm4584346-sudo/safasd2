@@ -29,9 +29,10 @@ jobs:
         run: |
           set -euo pipefail
           WORKSPACE="$(ls -d ios/*.xcworkspace | head -1)"
-          SCHEME="$(xcodebuild -list -workspace "$WORKSPACE" -json \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const list=(j.workspace&&j.workspace.schemes)||(j.project&&j.project.schemes)||[];process.stdout.write(list[0]||"")})')"
+          PROJECT="$(ls -d ios/*.xcodeproj | head -1)"
+          SCHEME="$(basename "$PROJECT" .xcodeproj)"
           echo "workspace: $WORKSPACE"
+          echo "project: $PROJECT"
           echo "scheme: $SCHEME"
           xcodebuild \
             -workspace "$WORKSPACE" \
@@ -45,10 +46,17 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
           APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
+          if [ -z "$APP" ]; then
+            echo "no .app produced, products found:"
+            find build/Build/Products -maxdepth 3 -name '*.app' -o -maxdepth 3 -name '*.framework' | head -20
+            exit 1
+          fi
           echo "app: $APP"
           rm -rf Payload DOTA_PRO_LAB_unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
+          zip -qry DOTA_PRO_LAB_unsigned.ipa Payload
+          unzip -l DOTA_PRO_LAB_unsigned.ipa | tail -5
           zip -qry DOTA_PRO_LAB_unsigned.ipa Payload
 
       - name: Upload IPA
